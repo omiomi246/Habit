@@ -1,0 +1,1661 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>HabitFlow — Local-First Habit Tracker</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: { sans: ['Inter', 'system-ui', 'sans-serif'] }
+        }
+      }
+    };
+  </script>
+  <style>
+    :root {
+      color-scheme: dark light;
+      /* Explicit theme tokens for crisp contrast */
+      --bg-page: #f4f6fb;
+      --bg-surface: #ffffff;
+      --bg-elevated: #f1f5f9;
+      --bg-glass: rgba(255, 255, 255, 0.92);
+      --border-subtle: #e2e8f0;
+      --text-primary: #0f172a;
+      --text-secondary: #475569;
+      --text-muted: #64748b;
+    }
+
+    html.dark {
+      --bg-page: #0b1120;
+      --bg-surface: #111827;
+      --bg-elevated: #1e293b;
+      --bg-glass: rgba(15, 23, 42, 0.94);
+      --border-subtle: rgba(148, 163, 184, 0.16);
+      --text-primary: #f8fafc;
+      --text-secondary: #cbd5e1;
+      --text-muted: #94a3b8;
+    }
+
+    html, body {
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      background-color: var(--bg-page);
+      color: var(--text-primary);
+      -webkit-tap-highlight-color: transparent;
+      transition: background-color 0.2s ease, color 0.2s ease;
+    }
+
+    .theme-surface {
+      background-color: var(--bg-surface);
+      border-color: var(--border-subtle);
+      color: var(--text-primary);
+    }
+
+    .theme-elevated {
+      background-color: var(--bg-elevated);
+      border-color: var(--border-subtle);
+      color: var(--text-primary);
+    }
+
+    .theme-glass {
+      background-color: var(--bg-glass);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      border-color: var(--border-subtle);
+    }
+
+    .text-secondary { color: var(--text-secondary); }
+    .text-muted { color: var(--text-muted); }
+
+    /* Progress ring animation */
+    .progress-ring-circle {
+      transition: stroke-dashoffset 0.55s cubic-bezier(0.22, 1, 0.36, 1), stroke 0.3s ease;
+      transform: rotate(-90deg);
+      transform-origin: 50% 50%;
+    }
+
+    /* Check button pop */
+    @keyframes checkPop {
+      0% { transform: scale(1); }
+      40% { transform: scale(0.84); }
+      75% { transform: scale(1.12); }
+      100% { transform: scale(1); }
+    }
+    .animate-check-pop {
+      animation: checkPop 0.32s cubic-bezier(0.34, 1.56, 0.64, 1);
+    }
+
+    /* Pulse badge for NOW */
+    @keyframes softPulse {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.6; }
+    }
+    .animate-soft-pulse {
+      animation: softPulse 1.8s ease-in-out infinite;
+    }
+
+    /* Modal entrance */
+    @keyframes modalIn {
+      from { opacity: 0; transform: translateY(16px) scale(0.97); }
+      to { opacity: 1; transform: translateY(0) scale(1); }
+    }
+    .animate-modal-in {
+      animation: modalIn 0.22s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+
+    /* Confetti canvas */
+    #confetti-canvas {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+      z-index: 100;
+    }
+
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+
+    /* Compact density */
+    body.density-compact .habit-card {
+      padding: 0.7rem 0.85rem !important;
+    }
+    body.density-compact .habit-list-gap {
+      gap: 0.5rem !important;
+    }
+
+    /* Action menu shadow */
+    .menu-shadow {
+      box-shadow: 0 18px 40px -10px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(148, 163, 184, 0.2);
+    }
+    html:not(.dark) .menu-shadow {
+      box-shadow: 0 14px 32px -6px rgba(15, 23, 42, 0.16), 0 0 0 1px rgba(15, 23, 42, 0.08);
+    }
+
+    /* Safe bottom padding for mobile nav */
+    .pb-safe {
+      padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+    }
+  </style>
+</head>
+<body class="min-h-screen selection:bg-emerald-500/30">
+  <!-- Ambient top glow -->
+  <div class="fixed inset-x-0 top-0 h-56 pointer-events-none bg-gradient-to-b from-emerald-500/10 via-indigo-500/5 to-transparent z-0"></div>
+
+  <!-- Confetti Canvas -->
+  <canvas id="confetti-canvas"></canvas>
+
+  <!-- Main App Container -->
+  <div class="relative z-10 max-w-3xl mx-auto px-3.5 sm:px-6 pb-28 sm:pb-12">
+
+    <!-- Sticky Header (Explicit high-contrast theme colors) -->
+    <header class="sticky top-0 z-30 -mx-3.5 sm:-mx-6 px-3.5 sm:px-6 pt-3 pb-3 mb-4 theme-glass border-b">
+      <div class="flex items-center justify-between gap-2.5">
+        <!-- Left: Progress Ring + Greeting + XP -->
+        <div class="flex items-center gap-3 min-w-0">
+          <div class="relative w-12 h-12 shrink-0 flex items-center justify-center">
+            <svg class="w-12 h-12" viewBox="0 0 48 48">
+              <circle id="header-ring-track" cx="24" cy="24" r="19" fill="none" stroke-width="4.5" stroke="#334155" />
+              <circle id="header-ring" cx="24" cy="24" r="19" fill="none" stroke="#10B981" stroke-width="4.5" stroke-linecap="round" stroke-dasharray="119.38" stroke-dashoffset="119.38" class="progress-ring-circle" />
+            </svg>
+            <span id="header-pct" class="absolute text-[11px] font-bold tabular-nums" style="color: var(--text-primary);">0%</span>
+          </div>
+
+          <div class="min-w-0">
+            <div class="flex items-center gap-2 flex-wrap">
+              <h1 id="header-greeting" class="text-base sm:text-lg font-bold tracking-tight truncate" style="color: var(--text-primary);">Good morning</h1>
+              <span id="header-xp-pill" class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] sm:text-[11px] font-bold bg-indigo-500/20 text-indigo-400 border border-indigo-500/30">
+                ⚡ Lv. 1 • 0 XP
+              </span>
+            </div>
+            <p id="header-subtitle" class="text-xs text-muted truncate mt-0.5">Today • 0/0 Done • 0%</p>
+          </div>
+        </div>
+
+        <!-- Right: Settings Gear + Add Button -->
+        <div class="flex items-center gap-2 shrink-0">
+          <button id="btn-open-settings" type="button" aria-label="Options and Settings"
+            class="p-2.5 rounded-xl theme-elevated border hover:border-emerald-500/50 transition active:scale-95">
+            <svg class="w-[18px] h-[18px]" style="color: var(--text-primary);" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />
+              <path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+            </svg>
+          </button>
+          <button id="btn-new-habit" type="button"
+            class="inline-flex items-center gap-1.5 px-3 sm:px-3.5 py-2.5 rounded-xl text-xs sm:text-sm font-bold bg-emerald-500 hover:bg-emerald-400 text-slate-950 shadow-lg shadow-emerald-500/25 transition active:scale-95">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.6" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M12 4.5v15m7.5-7.5h-15" />
+            </svg>
+            <span class="hidden sm:inline">New Habit</span>
+            <span class="sm:hidden">Add</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Desktop Segmented Tabs -->
+      <nav class="hidden sm:flex items-center gap-1 mt-3 p-1 rounded-xl theme-elevated border w-fit">
+        <button data-tab="today" class="tab-btn px-4 py-1.5 rounded-lg text-xs font-semibold transition">Today</button>
+        <button data-tab="stats" class="tab-btn px-4 py-1.5 rounded-lg text-xs font-semibold transition">Stats &amp; Heatmap</button>
+        <button data-tab="manage" class="tab-btn px-4 py-1.5 rounded-lg text-xs font-semibold transition">Manage All</button>
+      </nav>
+    </header>
+
+    <!-- Main Content -->
+    <main id="app-content" class="space-y-3.5">
+      <!-- Dynamic views rendered by JS -->
+    </main>
+  </div>
+
+  <!-- Fixed Mobile Bottom Navigation Bar (Theme-matched) -->
+  <nav class="sm:hidden fixed bottom-0 inset-x-0 z-30 theme-glass border-t px-4 pt-2 pb-safe">
+    <div class="grid grid-cols-3 gap-2 max-w-md mx-auto">
+      <button data-tab="today" class="mobile-tab-btn flex flex-col items-center gap-1 py-1.5 rounded-xl text-[11px] font-semibold transition">
+        <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M9 12.75L11.25 15 15 9.75M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+        </svg>
+        <span>Today</span>
+      </button>
+      <button data-tab="stats" class="mobile-tab-btn flex flex-col items-center gap-1 py-1.5 rounded-xl text-[11px] font-semibold transition">
+        <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M3 13.125C3 12.504 3.504 12 4.125 12h2.25c.621 0 1.125.504 1.125 1.125v6.75C7.5 20.496 6.996 21 6.375 21h-2.25A1.125 1.125 0 013 19.875v-6.75zM9.75 8.625c0-.621.504-1.125 1.125-1.125h2.25c.621 0 1.125.504 1.125 1.125v11.25c0 .621-.504 1.125-1.125 1.125h-2.25a1.125 1.125 0 01-1.125-1.125V8.625zM16.5 4.125c0-.621.504-1.125 1.125-1.125h2.25C20.496 3 21 3.504 21 4.125v15.75c0 .621-.504 1.125-1.125 1.125h-2.25a1.125 1.125 0 01-1.125-1.125V4.125z" />
+        </svg>
+        <span>Stats</span>
+      </button>
+      <button data-tab="manage" class="mobile-tab-btn flex flex-col items-center gap-1 py-1.5 rounded-xl text-[11px] font-semibold transition">
+        <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M3.75 6.75h16.5M3.75 12h16.5m-16.5 5.25H12" />
+        </svg>
+        <span>Manage</span>
+      </button>
+    </div>
+  </nav>
+
+  <!-- Add / Edit Habit Modal -->
+  <div id="habit-modal" class="fixed inset-0 z-50 hidden items-end sm:items-center justify-center bg-black/65 backdrop-blur-sm p-0 sm:p-4">
+    <div class="animate-modal-in w-full sm:max-w-md theme-surface border rounded-t-3xl sm:rounded-2xl shadow-2xl overflow-hidden max-h-[92vh] flex flex-col">
+      <div class="flex items-center justify-between px-5 py-4 border-b" style="border-color: var(--border-subtle);">
+        <h2 id="habit-modal-title" class="text-base font-bold">New Habit</h2>
+        <button id="habit-modal-close" type="button" class="p-1.5 rounded-lg theme-elevated hover:opacity-80 transition">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
+        </button>
+      </div>
+      <form id="habit-form" class="p-5 space-y-4 overflow-y-auto">
+        <input type="hidden" id="habit-id-input" />
+        <div>
+          <label for="habit-name-input" class="block text-xs font-semibold text-secondary mb-1.5">Habit Name *</label>
+          <input id="habit-name-input" type="text" required maxlength="60" placeholder="e.g., Morning study, Evening run"
+            class="w-full px-3.5 py-2.5 rounded-xl theme-elevated border text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/50 focus:border-emerald-500 transition" />
+        </div>
+        <div>
+          <label for="habit-note-input" class="block text-xs font-semibold text-secondary mb-1.5">Short Note / Cue (optional)</label>
+          <input id="habit-note-input" type="text" maxlength="90" placeholder="e.g., Study before college"
+            class="w-full px-3.5 py-2.5 rounded-xl theme-elevated border text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/50 focus:border-emerald-500 transition" />
+        </div>
+
+        <!-- Optional Start & End Time -->
+        <div>
+          <div class="flex items-center justify-between mb-1.5">
+            <span class="text-xs font-semibold text-secondary">Time Window (optional)</span>
+            <button type="button" id="clear-times-btn" class="text-[11px] font-medium text-emerald-500 hover:underline">Clear times</button>
+          </div>
+          <div class="grid grid-cols-2 gap-2.5">
+            <div>
+              <label for="habit-start-input" class="block text-[11px] text-muted mb-1">Start Time</label>
+              <input id="habit-start-input" type="time"
+                class="w-full px-3 py-2 rounded-xl theme-elevated border text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/50" />
+            </div>
+            <div>
+              <label for="habit-end-input" class="block text-[11px] text-muted mb-1">End Time</label>
+              <input id="habit-end-input" type="time"
+                class="w-full px-3 py-2 rounded-xl theme-elevated border text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/50" />
+            </div>
+          </div>
+        </div>
+
+        <!-- Category Picker -->
+        <div>
+          <span class="block text-xs font-semibold text-secondary mb-1.5">Category &amp; Icon</span>
+          <div id="category-picker" class="grid grid-cols-2 gap-2"></div>
+        </div>
+
+        <!-- Accent Color -->
+        <div>
+          <span class="block text-xs font-semibold text-secondary mb-1.5">Accent Color</span>
+          <div id="color-picker" class="flex items-center gap-2.5 flex-wrap"></div>
+        </div>
+
+        <!-- Frequency -->
+        <div>
+          <div class="flex items-center justify-between mb-1.5">
+            <span class="text-xs font-semibold text-secondary">Schedule</span>
+            <div class="flex items-center gap-1">
+              <button type="button" data-preset="everyday" class="freq-preset px-2 py-0.5 rounded-md text-[11px] font-medium theme-elevated border hover:border-emerald-500/50 transition">Every day</button>
+              <button type="button" data-preset="weekdays" class="freq-preset px-2 py-0.5 rounded-md text-[11px] font-medium theme-elevated border hover:border-emerald-500/50 transition">Weekdays</button>
+              <button type="button" data-preset="weekends" class="freq-preset px-2 py-0.5 rounded-md text-[11px] font-medium theme-elevated border hover:border-emerald-500/50 transition">Weekends</button>
+            </div>
+          </div>
+          <div id="day-pills" class="grid grid-cols-7 gap-1.5"></div>
+          <p id="day-error" class="hidden text-[11px] text-rose-500 mt-1">Select at least one day.</p>
+        </div>
+
+        <div class="pt-2 flex items-center gap-2.5">
+          <button type="button" id="habit-modal-cancel" class="flex-1 py-2.5 rounded-xl text-sm font-semibold theme-elevated border hover:opacity-90 transition">Cancel</button>
+          <button type="submit" class="flex-1 py-2.5 rounded-xl text-sm font-bold bg-emerald-500 hover:bg-emerald-400 text-slate-950 shadow-lg shadow-emerald-500/20 transition">Save Habit</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Built-in Focus Timer Modal -->
+  <div id="timer-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/70 backdrop-blur-sm p-4">
+    <div class="animate-modal-in w-full max-w-sm theme-surface border rounded-3xl shadow-2xl p-6 text-center space-y-5">
+      <div class="flex items-center justify-between">
+        <span class="px-2.5 py-1 rounded-full text-[11px] font-bold bg-indigo-500/15 text-indigo-400 border border-indigo-500/30">⏱ Focus Timer</span>
+        <button id="timer-close-btn" type="button" class="p-1.5 rounded-lg theme-elevated hover:opacity-80">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
+        </button>
+      </div>
+      <div>
+        <div id="timer-habit-emoji" class="text-3xl mb-1">📚</div>
+        <h3 id="timer-habit-name" class="text-base font-bold truncate">Morning study</h3>
+        <p id="timer-habit-sub" class="text-xs text-muted mt-0.5">Deep focus session</p>
+      </div>
+      <div class="relative w-44 h-44 mx-auto flex items-center justify-center">
+        <svg class="w-44 h-44" viewBox="0 0 160 160">
+          <circle cx="80" cy="80" r="70" fill="none" stroke="rgba(148,163,184,0.18)" stroke-width="8" />
+          <circle id="timer-ring" cx="80" cy="80" r="70" fill="none" stroke="#10B981" stroke-width="8" stroke-linecap="round" stroke-dasharray="439.82" stroke-dashoffset="0" class="progress-ring-circle" />
+        </svg>
+        <div id="timer-display" class="absolute text-4xl font-extrabold tabular-nums tracking-tight">25:00</div>
+      </div>
+      <div class="flex items-center gap-2.5">
+        <button id="timer-reset-btn" type="button" class="px-4 py-3 rounded-xl text-xs font-bold theme-elevated border hover:opacity-90 transition">Reset</button>
+        <button id="timer-start-btn" type="button" class="flex-1 py-3 rounded-xl text-sm font-bold bg-emerald-500 hover:bg-emerald-400 text-slate-950 shadow-lg shadow-emerald-500/25 transition">Start</button>
+        <button id="timer-complete-btn" type="button" class="px-4 py-3 rounded-xl text-xs font-bold bg-indigo-500/20 text-indigo-400 border border-indigo-500/30 hover:bg-indigo-500/30 transition">Done ✓</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Options / Settings Modal -->
+  <div id="settings-modal" class="fixed inset-0 z-50 hidden items-end sm:items-center justify-center bg-black/65 backdrop-blur-sm p-0 sm:p-4">
+    <div class="animate-modal-in w-full sm:max-w-md theme-surface border rounded-t-3xl sm:rounded-2xl shadow-2xl overflow-hidden max-h-[90vh] flex flex-col">
+      <div class="flex items-center justify-between px-5 py-4 border-b" style="border-color: var(--border-subtle);">
+        <h2 class="text-base font-bold">Options &amp; Settings</h2>
+        <button id="settings-modal-close" type="button" class="p-1.5 rounded-lg theme-elevated hover:opacity-80">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
+        </button>
+      </div>
+      <div class="p-5 space-y-3.5 overflow-y-auto">
+        <!-- Theme Toggle -->
+        <div class="flex items-center justify-between p-3.5 rounded-xl theme-elevated border">
+          <div>
+            <p class="text-sm font-semibold">Appearance</p>
+            <p class="text-xs text-muted">Dark Mode or Light Mode</p>
+          </div>
+          <button id="toggle-theme-btn" type="button" class="px-3.5 py-2 rounded-xl text-xs font-bold theme-surface border hover:border-emerald-500/50 transition">🌙 Dark</button>
+        </div>
+
+        <!-- Density Toggle -->
+        <div class="flex items-center justify-between p-3.5 rounded-xl theme-elevated border">
+          <div>
+            <p class="text-sm font-semibold">Card Density</p>
+            <p class="text-xs text-muted">Comfortable or compact layout</p>
+          </div>
+          <button id="toggle-density-btn" type="button" class="px-3.5 py-2 rounded-xl text-xs font-bold theme-surface border hover:border-emerald-500/50 transition">Comfortable</button>
+        </div>
+
+        <!-- Show Archived Toggle -->
+        <div class="flex items-center justify-between p-3.5 rounded-xl theme-elevated border">
+          <div>
+            <p class="text-sm font-semibold">Show Archived</p>
+            <p class="text-xs text-muted">Display archived habits in Manage tab</p>
+          </div>
+          <button id="toggle-archived-btn" type="button" class="w-12 h-7 rounded-full p-1 transition flex items-center bg-slate-600">
+            <span class="w-5 h-5 rounded-full bg-white shadow transition-transform"></span>
+          </button>
+        </div>
+
+        <hr style="border-color: var(--border-subtle);" />
+
+        <div class="space-y-2.5">
+          <p class="text-xs font-bold uppercase tracking-wider text-muted">Backup &amp; Data</p>
+          <div class="grid grid-cols-2 gap-2.5">
+            <button id="btn-export-json" type="button" class="py-2.5 px-3 rounded-xl text-xs font-bold bg-indigo-500/15 text-indigo-400 border border-indigo-500/30 hover:bg-indigo-500/25 transition">⬇ Export JSON</button>
+            <label class="py-2.5 px-3 rounded-xl text-xs font-bold bg-emerald-500/15 text-emerald-500 border border-emerald-500/30 hover:bg-emerald-500/25 transition text-center cursor-pointer">
+              ⬆ Import JSON
+              <input id="input-import-json" type="file" accept="application/json,.json" class="hidden" />
+            </label>
+          </div>
+          <button id="btn-load-samples" type="button" class="w-full py-2.5 px-3 rounded-xl text-xs font-bold theme-elevated border hover:border-emerald-500/50 transition">Load Sample Tasks</button>
+          <button id="btn-clear-all" type="button" class="w-full py-2.5 px-3 rounded-xl text-xs font-bold bg-rose-500/15 text-rose-500 border border-rose-500/30 hover:bg-rose-500/25 transition">Clear All Data</button>
+        </div>
+
+        <p class="text-[11px] text-center text-muted pt-1">
+          Stored locally in <code class="font-mono">localStorage</code> • <code class="font-mono">habitFlow_v2</code>
+        </p>
+      </div>
+    </div>
+  </div>
+
+  <!-- Confirmation Modal -->
+  <div id="confirm-modal" class="fixed inset-0 z-[60] hidden items-center justify-center bg-black/70 backdrop-blur-sm p-4">
+    <div class="animate-modal-in w-full max-w-sm theme-surface border rounded-2xl shadow-2xl p-5 space-y-4">
+      <h3 id="confirm-title" class="text-base font-bold">Are you sure?</h3>
+      <p id="confirm-message" class="text-sm text-secondary leading-relaxed"></p>
+      <div class="flex items-center gap-2.5 pt-1">
+        <button id="confirm-cancel-btn" type="button" class="flex-1 py-2.5 rounded-xl text-sm font-semibold theme-elevated border">Cancel</button>
+        <button id="confirm-ok-btn" type="button" class="flex-1 py-2.5 rounded-xl text-sm font-bold bg-rose-500 hover:bg-rose-400 text-white shadow-lg shadow-rose-500/25">Confirm</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Floating 3-Dot Action Menu -->
+  <div id="action-menu" class="fixed z-50 hidden w-52 rounded-xl theme-surface border menu-shadow py-1.5 text-xs font-medium"></div>
+
+  <!-- Toast Container -->
+  <div id="toast-container" class="fixed bottom-24 sm:bottom-6 left-1/2 -translate-x-1/2 z-[70] flex flex-col gap-2 pointer-events-none w-[calc(100%-2rem)] max-w-xs items-center"></div>
+
+  <script>
+    (function () {
+      'use strict';
+
+      /* =====================================================================
+         CONSTANTS
+      ===================================================================== */
+      const STORAGE_KEY = 'habitFlow_v2';
+      const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+      const DAY_SHORT = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
+      const CATEGORIES = [
+        { id: 'Study', label: 'Study', emoji: '📚' },
+        { id: 'Health', label: 'Health', emoji: '🍽️' },
+        { id: 'Fitness', label: 'Fitness', emoji: '💪' },
+        { id: 'Personal', label: 'Personal', emoji: '🌙' }
+      ];
+      const COLORS = ['#10B981', '#6366F1', '#F59E0B', '#F43F5E', '#06B6D4', '#8B5CF6'];
+      const MOODS = ['😊', '😐', '😓', '🔥'];
+      const XP_PER_HABIT = 15;
+      const XP_DAILY_BONUS = 30;
+      const XP_PER_LEVEL = 120;
+
+      /* =====================================================================
+         DATE & TIME HELPERS
+      ===================================================================== */
+      function formatDateKey(date) {
+        const y = date.getFullYear();
+        const m = String(date.getMonth() + 1).padStart(2, '0');
+        const d = String(date.getDate()).padStart(2, '0');
+        return `${y}-${m}-${d}`;
+      }
+
+      function parseDateKey(key) {
+        const [y, m, d] = key.split('-').map(Number);
+        return new Date(y, m - 1, d);
+      }
+
+      function addDays(dateKey, delta) {
+        const dt = parseDateKey(dateKey);
+        dt.setDate(dt.getDate() + delta);
+        return formatDateKey(dt);
+      }
+
+      function getTodayKey() {
+        return formatDateKey(new Date());
+      }
+
+      function getWeekdayIndex(dateKey) {
+        return parseDateKey(dateKey).getDay();
+      }
+
+      function formatHumanDate(dateKey) {
+        const today = getTodayKey();
+        if (dateKey === today) return 'Today';
+        if (dateKey === addDays(today, -1)) return 'Yesterday';
+        if (dateKey === addDays(today, 1)) return 'Tomorrow';
+        return parseDateKey(dateKey).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
+      }
+
+      function getGreeting() {
+        const h = new Date().getHours();
+        if (h < 12) return 'Good morning';
+        if (h < 17) return 'Good afternoon';
+        return 'Good evening';
+      }
+
+      function timeToMinutes(hhmm) {
+        if (!hhmm || !hhmm.includes(':')) return null;
+        const [h, m] = hhmm.split(':').map(Number);
+        if (Number.isNaN(h) || Number.isNaN(m)) return null;
+        return h * 60 + m;
+      }
+
+      function format12Hour(hhmm) {
+        if (!hhmm || !hhmm.includes(':')) return '';
+        const [h, m] = hhmm.split(':').map(Number);
+        const suffix = h >= 12 ? 'PM' : 'AM';
+        const hour12 = h % 12 === 0 ? 12 : h % 12;
+        return `${hour12}:${String(m).padStart(2, '0')} ${suffix}`;
+      }
+
+      function formatTimeRange(startTime, endTime) {
+        if (!startTime) return '';
+        if (!endTime) return format12Hour(startTime);
+        return `${format12Hour(startTime)} – ${format12Hour(endTime)}`;
+      }
+
+      /* =====================================================================
+         PREWRITTEN DEFAULT TASKS
+      ===================================================================== */
+      function getDefaultHabits() {
+        const today = getTodayKey();
+        return [
+          {
+            id: 'h_default_1',
+            name: 'Morning study',
+            note: 'Study before college',
+            category: 'Study',
+            icon: '📚',
+            color: '#F59E0B',
+            startTime: '10:00',
+            endTime: '11:00',
+            days: [0, 1, 2, 3, 4, 5, 6],
+            createdAt: today,
+            archived: false
+          },
+          {
+            id: 'h_default_2',
+            name: 'Evening paper',
+            note: 'Study',
+            category: 'Study',
+            icon: '📚',
+            color: '#6366F1',
+            startTime: '16:00',
+            endTime: '18:00',
+            days: [0, 1, 2, 3, 4, 5, 6],
+            createdAt: today,
+            archived: false
+          },
+          {
+            id: 'h_default_3',
+            name: 'Dinner',
+            note: 'Enjoy dinner',
+            category: 'Health',
+            icon: '🍽️',
+            color: '#10B981',
+            startTime: '21:00',
+            endTime: '21:45',
+            days: [0, 1, 2, 3, 4, 5, 6],
+            createdAt: today,
+            archived: false
+          },
+          {
+            id: 'h_default_4',
+            name: 'Early bed',
+            note: 'Sleep at 11pm no phones allowed',
+            category: 'Health',
+            icon: '🌙',
+            color: '#8B5CF6',
+            startTime: '23:00',
+            endTime: '',
+            days: [0, 1, 2, 3, 4, 5, 6],
+            createdAt: today,
+            archived: false
+          }
+        ];
+      }
+
+      function createDefaultState(seed = true) {
+        return {
+          version: 2,
+          habits: seed ? getDefaultHabits() : [],
+          logs: {},       // { "YYYY-MM-DD": { [habitId]: "done" | "skip" } }
+          dailyNotes: {}, // { "YYYY-MM-DD": { mood: "😊", note: "..." } }
+          bonusDates: {}, // { "YYYY-MM-DD": true }
+          settings: {
+            theme: 'dark',
+            density: 'comfortable',
+            showArchived: false,
+            sortMode: 'time' // 'time' | 'manual'
+          }
+        };
+      }
+
+      function loadState() {
+        try {
+          const raw = localStorage.getItem(STORAGE_KEY);
+          if (!raw) {
+            const seeded = createDefaultState(true);
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(seeded));
+            return seeded;
+          }
+          const p = JSON.parse(raw);
+          return {
+            version: 2,
+            habits: Array.isArray(p.habits) ? p.habits : getDefaultHabits(),
+            logs: p.logs && typeof p.logs === 'object' ? p.logs : {},
+            dailyNotes: p.dailyNotes && typeof p.dailyNotes === 'object' ? p.dailyNotes : {},
+            bonusDates: p.bonusDates && typeof p.bonusDates === 'object' ? p.bonusDates : {},
+            settings: {
+              theme: p.settings?.theme === 'light' ? 'light' : 'dark',
+              density: p.settings?.density === 'compact' ? 'compact' : 'comfortable',
+              showArchived: Boolean(p.settings?.showArchived),
+              sortMode: p.settings?.sortMode === 'manual' ? 'manual' : 'time'
+            }
+          };
+        } catch (err) {
+          console.error('Error loading state:', err);
+          return createDefaultState(true);
+        }
+      }
+
+      function saveState() {
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+        } catch (err) {
+          console.error('Error saving state:', err);
+          showToast('Could not save to localStorage', 'error');
+        }
+      }
+
+      /* =====================================================================
+         APP STATE
+      ===================================================================== */
+      let state = loadState();
+      let activeTab = 'today'; // 'today' | 'stats' | 'manage'
+      let selectedDate = getTodayKey();
+      let todayFilter = 'all';
+      let historyRange = 7;
+      let manageSearch = '';
+      let openMenuHabitId = null;
+      let confirmCallback = null;
+
+      // Form draft state
+      let draftCategory = 'Study';
+      let draftIcon = '📚';
+      let draftColor = COLORS[0];
+      let draftDays = [0, 1, 2, 3, 4, 5, 6];
+
+      // Focus timer state
+      let timerInterval = null;
+      let timerHabitId = null;
+      let timerTotalSec = 25 * 60;
+      let timerRemainingSec = 25 * 60;
+      let timerRunning = false;
+
+      /* =====================================================================
+         LOGS, STREAKS & XP
+      ===================================================================== */
+      function isScheduledOn(habit, dateKey) {
+        return Array.isArray(habit.days) && habit.days.includes(getWeekdayIndex(dateKey));
+      }
+
+      function getLogStatus(dateKey, habitId) {
+        return state.logs[dateKey]?.[habitId] || null;
+      }
+
+      function setLogStatus(dateKey, habitId, status) {
+        if (!state.logs[dateKey]) state.logs[dateKey] = {};
+        if (status === null) {
+          delete state.logs[dateKey][habitId];
+          if (Object.keys(state.logs[dateKey]).length === 0) delete state.logs[dateKey];
+        } else {
+          state.logs[dateKey][habitId] = status;
+        }
+      }
+
+      function calculateStreak(habit, refDateKey = getTodayKey()) {
+        if (!habit.days || habit.days.length === 0) return 0;
+        let streak = 0;
+        let cursor = refDateKey;
+        if (isScheduledOn(habit, cursor) && getLogStatus(cursor, habit.id) === null) {
+          cursor = addDays(cursor, -1);
+        }
+        for (let i = 0; i < 365; i++) {
+          if (isScheduledOn(habit, cursor)) {
+            const st = getLogStatus(cursor, habit.id);
+            if (st === 'done') streak++;
+            else if (st === 'skip') { /* preserve */ }
+            else break;
+          }
+          cursor = addDays(cursor, -1);
+        }
+        return streak;
+      }
+
+      function getBestStreakOverall() {
+        return state.habits.filter(h => !h.archived).reduce((max, h) => Math.max(max, calculateStreak(h)), 0);
+      }
+
+      function getTotalXP() {
+        let xp = 0;
+        for (const dk of Object.keys(state.logs)) {
+          for (const hid of Object.keys(state.logs[dk])) {
+            if (state.logs[dk][hid] === 'done') xp += XP_PER_HABIT;
+          }
+        }
+        xp += Object.keys(state.bonusDates || {}).length * XP_DAILY_BONUS;
+        return xp;
+      }
+
+      function getLevelInfo() {
+        const total = getTotalXP();
+        const level = Math.floor(total / XP_PER_LEVEL) + 1;
+        return { total, level };
+      }
+
+      function get30DayStats() {
+        const today = getTodayKey();
+        const activeHabits = state.habits.filter(h => !h.archived);
+        let sched = 0, done = 0;
+        for (let i = 0; i < 30; i++) {
+          const dk = addDays(today, -i);
+          for (const h of activeHabits) {
+            if (!isScheduledOn(h, dk)) continue;
+            const st = getLogStatus(dk, h.id);
+            if (st === 'skip') continue;
+            sched++;
+            if (st === 'done') done++;
+          }
+        }
+        return { rate: sched > 0 ? Math.round((done / sched) * 100) : 0, activeCount: activeHabits.length };
+      }
+
+      /* =====================================================================
+         TOAST & CONFETTI
+      ===================================================================== */
+      function showToast(msg, type = 'success') {
+        const container = document.getElementById('toast-container');
+        const el = document.createElement('div');
+        const cls = type === 'error'
+          ? 'bg-rose-600 text-white'
+          : type === 'info'
+          ? 'bg-slate-800 text-white border border-slate-700'
+          : 'bg-emerald-500 text-slate-950';
+        el.className = `px-4 py-2 rounded-full text-xs font-bold shadow-xl ${cls} transition-all duration-300 opacity-0 translate-y-2`;
+        el.textContent = msg;
+        container.appendChild(el);
+        requestAnimationFrame(() => el.classList.remove('opacity-0', 'translate-y-2'));
+        setTimeout(() => {
+          el.classList.add('opacity-0', 'translate-y-2');
+          setTimeout(() => el.remove(), 300);
+        }, 2300);
+      }
+
+      function fireConfetti() {
+        const canvas = document.getElementById('confetti-canvas');
+        const ctx = canvas.getContext('2d');
+        const dpr = window.devicePixelRatio || 1;
+        canvas.width = window.innerWidth * dpr;
+        canvas.height = window.innerHeight * dpr;
+        ctx.scale(dpr, dpr);
+
+        const particles = Array.from({ length: 70 }, () => ({
+          x: window.innerWidth / 2 + (Math.random() - 0.5) * 180,
+          y: 90 + Math.random() * 30,
+          vx: (Math.random() - 0.5) * 11,
+          vy: -Math.random() * 8 - 3,
+          size: Math.random() * 6 + 4,
+          color: COLORS[Math.floor(Math.random() * COLORS.length)],
+          rot: Math.random() * 360,
+          vRot: (Math.random() - 0.5) * 12,
+          life: 1
+        }));
+
+        function tick() {
+          ctx.clearRect(0, 0, window.innerWidth, window.innerHeight);
+          let alive = 0;
+          for (const p of particles) {
+            p.x += p.vx;
+            p.y += p.vy;
+            p.vy += 0.28;
+            p.rot += p.vRot;
+            p.life -= 0.015;
+            if (p.life <= 0) continue;
+            alive++;
+            ctx.save();
+            ctx.globalAlpha = p.life;
+            ctx.translate(p.x, p.y);
+            ctx.rotate((p.rot * Math.PI) / 180);
+            ctx.fillStyle = p.color;
+            ctx.fillRect(-p.size / 2, -p.size / 2, p.size, p.size * 0.6);
+            ctx.restore();
+          }
+          if (alive > 0) requestAnimationFrame(tick);
+          else ctx.clearRect(0, 0, window.innerWidth, window.innerHeight);
+        }
+        requestAnimationFrame(tick);
+      }
+
+      /* =====================================================================
+         APPLY SETTINGS & THEME
+      ===================================================================== */
+      function applySettings() {
+        const isDark = state.settings.theme === 'dark';
+        document.documentElement.classList.toggle('dark', isDark);
+        document.body.classList.toggle('density-compact', state.settings.density === 'compact');
+
+        const track = document.getElementById('header-ring-track');
+        if (track) track.setAttribute('stroke', isDark ? '#334155' : '#e2e8f0');
+
+        const themeBtn = document.getElementById('toggle-theme-btn');
+        if (themeBtn) themeBtn.textContent = isDark ? '🌙 Dark' : '☀️ Light';
+
+        const densityBtn = document.getElementById('toggle-density-btn');
+        if (densityBtn) densityBtn.textContent = state.settings.density === 'compact' ? 'Compact' : 'Comfortable';
+
+        const archBtn = document.getElementById('toggle-archived-btn');
+        if (archBtn) {
+          const on = state.settings.showArchived;
+          archBtn.style.backgroundColor = on ? '#10b981' : (isDark ? '#475569' : '#cbd5e1');
+          archBtn.querySelector('span').style.transform = on ? 'translateX(20px)' : 'translateX(0)';
+        }
+      }
+
+      /* =====================================================================
+         HEADER RENDER
+      ===================================================================== */
+      function renderHeader() {
+        const scheduled = state.habits.filter(h => !h.archived && isScheduledOn(h, selectedDate));
+        const active = scheduled.filter(h => getLogStatus(selectedDate, h.id) !== 'skip');
+        const doneCount = active.filter(h => getLogStatus(selectedDate, h.id) === 'done').length;
+        const total = active.length;
+        const pct = total > 0 ? Math.round((doneCount / total) * 100) : 0;
+
+        document.getElementById('header-greeting').textContent = getGreeting();
+        document.getElementById('header-subtitle').textContent = `${formatHumanDate(selectedDate)} • ${doneCount}/${total} Done • ${pct}%`;
+        document.getElementById('header-pct').textContent = `${pct}%`;
+
+        const ring = document.getElementById('header-ring');
+        ring.style.strokeDashoffset = String(119.38 - (pct / 100) * 119.38);
+        ring.setAttribute('stroke', pct === 100 && total > 0 ? '#10B981' : '#6366F1');
+
+        const { level, total: xp } = getLevelInfo();
+        document.getElementById('header-xp-pill').textContent = `⚡ Lv. ${level} • ${xp} XP`;
+
+        document.querySelectorAll('.tab-btn').forEach(btn => {
+          const on = btn.dataset.tab === activeTab;
+          btn.style.backgroundColor = on ? 'var(--bg-surface)' : 'transparent';
+          btn.style.color = on ? 'var(--text-primary)' : 'var(--text-muted)';
+          btn.classList.toggle('shadow-sm', on);
+        });
+
+        document.querySelectorAll('.mobile-tab-btn').forEach(btn => {
+          const on = btn.dataset.tab === activeTab;
+          btn.style.color = on ? '#10b981' : 'var(--text-muted)';
+        });
+      }
+
+      /* =====================================================================
+         TODAY VIEW
+      ===================================================================== */
+      function getLiveStatusBadges(sortedHabits) {
+        const result = {};
+        if (selectedDate !== getTodayKey()) return result;
+        const now = new Date();
+        const nowMin = now.getHours() * 60 + now.getMinutes();
+
+        let upNextAssigned = false;
+        for (const h of sortedHabits) {
+          const st = getLogStatus(selectedDate, h.id);
+          if (st === 'done' || st === 'skip') continue;
+          const start = timeToMinutes(h.startTime);
+          if (start === null) continue;
+          const end = timeToMinutes(h.endTime);
+
+          if (end !== null && nowMin >= start && nowMin < end) {
+            result[h.id] = 'NOW';
+          } else if (nowMin < start && !upNextAssigned) {
+            result[h.id] = 'UP NEXT';
+            upNextAssigned = true;
+          }
+        }
+        return result;
+      }
+
+      function renderTodayView(container) {
+        const isToday = selectedDate === getTodayKey();
+        let scheduled = state.habits.filter(h => !h.archived && isScheduledOn(h, selectedDate));
+
+        if (state.settings.sortMode === 'time') {
+          scheduled = [...scheduled].sort((a, b) => {
+            const am = timeToMinutes(a.startTime);
+            const bm = timeToMinutes(b.startTime);
+            if (am === null && bm === null) return 0;
+            if (am === null) return 1;
+            if (bm === null) return -1;
+            return am - bm;
+          });
+        }
+
+        const liveBadges = getLiveStatusBadges(scheduled);
+        const filtered = scheduled.filter(h => {
+          const st = getLogStatus(selectedDate, h.id);
+          if (todayFilter === 'pending') return st !== 'done' && st !== 'skip';
+          if (todayFilter === 'done') return st === 'done';
+          if (todayFilter !== 'all') return h.category === todayFilter;
+          return true;
+        });
+
+        const dayMeta = state.dailyNotes[selectedDate] || { mood: '', note: '' };
+
+        const dateBar = `
+          <div class="flex items-center justify-between gap-2 p-2 rounded-2xl theme-surface border">
+            <button id="date-prev" type="button" class="p-2 rounded-xl theme-elevated hover:opacity-80 transition" aria-label="Previous day">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15.75 19.5L8.25 12l7.5-7.5"/></svg>
+            </button>
+            <div class="flex items-center gap-2">
+              <span class="text-sm font-bold">${formatHumanDate(selectedDate)}</span>
+              <span class="text-xs text-muted hidden sm:inline">${selectedDate}</span>
+              ${!isToday ? `<button id="date-today" type="button" class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-emerald-500/15 text-emerald-500">Today</button>` : ''}
+            </div>
+            <button id="date-next" type="button" class="p-2 rounded-xl theme-elevated hover:opacity-80 transition" aria-label="Next day">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M8.25 4.5l7.5 7.5-7.5 7.5"/></svg>
+            </button>
+          </div>
+        `;
+
+        const moodStrip = `
+          <div class="flex flex-col sm:flex-row sm:items-center gap-2 p-2.5 rounded-2xl theme-surface border">
+            <div class="flex items-center gap-1 shrink-0">
+              ${MOODS.map(m => `
+                <button type="button" data-mood="${m}" class="mood-btn w-8 h-8 rounded-xl text-base flex items-center justify-center transition ${
+                  dayMeta.mood === m ? 'bg-emerald-500/20 ring-2 ring-emerald-500 scale-105' : 'theme-elevated opacity-70 hover:opacity-100'
+                }">${m}</button>
+              `).join('')}
+            </div>
+            <input id="daily-note-input" type="text" maxlength="100" value="${escapeHtml(dayMeta.note || '')}"
+              placeholder="Quick reflection for ${formatHumanDate(selectedDate).toLowerCase()}..."
+              class="flex-1 px-3 py-1.5 rounded-xl theme-elevated border text-xs focus:outline-none focus:ring-2 focus:ring-emerald-500/40" />
+          </div>
+        `;
+
+        const filters = [
+          { id: 'all', label: 'All' },
+          { id: 'pending', label: 'Pending' },
+          { id: 'done', label: 'Done' },
+          ...CATEGORIES.map(c => ({ id: c.id, label: `${c.emoji} ${c.label}` }))
+        ];
+
+        const controlsBar = `
+          <div class="flex items-center justify-between gap-2">
+            <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5 flex-1">
+              ${filters.map(f => {
+                const active = todayFilter === f.id;
+                return `<button data-filter="${f.id}" class="today-filter-btn shrink-0 px-3 py-1.5 rounded-full text-xs font-semibold border transition ${
+                  active
+                    ? 'bg-emerald-500 text-slate-950 border-emerald-500'
+                    : 'theme-surface text-secondary hover:border-emerald-500/40'
+                }">${f.label}</button>`;
+              }).join('')}
+            </div>
+            <button id="sort-toggle-btn" type="button" title="Toggle sort order"
+              class="shrink-0 px-2.5 py-1.5 rounded-xl text-[11px] font-bold theme-surface border text-secondary hover:border-emerald-500/40 transition">
+              ${state.settings.sortMode === 'time' ? '🕒 Time' : '↕ Manual'}
+            </button>
+          </div>
+        `;
+
+        let listHtml = '';
+        if (filtered.length === 0) {
+          listHtml = `
+            <div class="text-center py-12 px-5 rounded-3xl theme-surface border">
+              <div class="text-3xl mb-2">✨</div>
+              <p class="text-sm font-bold mb-1">${scheduled.length === 0 ? 'No habits scheduled' : 'No habits match this filter'}</p>
+              <button id="empty-action-btn" class="mt-2 text-xs font-bold text-emerald-500 hover:underline">
+                ${scheduled.length === 0 ? '+ Add a new habit' : 'Reset filter'}
+              </button>
+            </div>
+          `;
+        } else {
+          listHtml = `<div class="flex flex-col gap-2.5 habit-list-gap">${filtered.map(h => buildHabitCard(h, liveBadges[h.id])).join('')}</div>`;
+        }
+
+        container.innerHTML = `${dateBar}${moodStrip}${controlsBar}${listHtml}`;
+
+        container.querySelector('#date-prev')?.addEventListener('click', () => { selectedDate = addDays(selectedDate, -1); render(); });
+        container.querySelector('#date-next')?.addEventListener('click', () => { selectedDate = addDays(selectedDate, 1); render(); });
+        container.querySelector('#date-today')?.addEventListener('click', () => { selectedDate = getTodayKey(); render(); });
+
+        container.querySelectorAll('.mood-btn').forEach(btn => {
+          btn.addEventListener('click', () => {
+            if (!state.dailyNotes[selectedDate]) state.dailyNotes[selectedDate] = { mood: '', note: '' };
+            state.dailyNotes[selectedDate].mood = state.dailyNotes[selectedDate].mood === btn.dataset.mood ? '' : btn.dataset.mood;
+            saveState();
+            render();
+          });
+        });
+
+        const noteInput = container.querySelector('#daily-note-input');
+        noteInput?.addEventListener('input', (e) => {
+          if (!state.dailyNotes[selectedDate]) state.dailyNotes[selectedDate] = { mood: '', note: '' };
+          state.dailyNotes[selectedDate].note = e.target.value;
+          saveState();
+        });
+
+        container.querySelectorAll('.today-filter-btn').forEach(btn => {
+          btn.addEventListener('click', () => { todayFilter = btn.dataset.filter; render(); });
+        });
+
+        container.querySelector('#sort-toggle-btn')?.addEventListener('click', () => {
+          state.settings.sortMode = state.settings.sortMode === 'time' ? 'manual' : 'time';
+          saveState();
+          render();
+        });
+
+        container.querySelector('#empty-action-btn')?.addEventListener('click', () => {
+          if (scheduled.length === 0) openHabitModal();
+          else { todayFilter = 'all'; render(); }
+        });
+
+        bindHabitCardEvents(container);
+      }
+
+      function buildHabitCard(habit, liveBadge) {
+        const status = getLogStatus(selectedDate, habit.id);
+        const isDone = status === 'done';
+        const isSkip = status === 'skip';
+        const streak = calculateStreak(habit, selectedDate);
+        const color = habit.color || COLORS[0];
+        const timeText = formatTimeRange(habit.startTime, habit.endTime);
+
+        return `
+          <div class="habit-card flex items-center gap-3 p-3.5 sm:p-4 rounded-2xl theme-surface border transition-all duration-200 ${isDone ? 'opacity-85' : ''} ${isSkip ? 'opacity-55' : ''}">
+            <!-- Tactile Checkbox -->
+            <button type="button" data-action="toggle" data-id="${habit.id}" aria-label="Toggle ${escapeHtml(habit.name)}"
+              class="w-11 h-11 shrink-0 rounded-xl flex items-center justify-center border-2 transition-all active:scale-90 text-lg"
+              style="${isDone
+                ? `background:${color}; border-color:${color}; color:#0B1120; box-shadow:0 0 18px ${color}55;`
+                : isSkip
+                ? 'border-style:dashed; border-color:rgba(148,163,184,0.5); color:#94a3b8;'
+                : `border-color:${color}88; background:${color}1A;`}">
+              ${isDone
+                ? `<svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="3" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4.5 12.75l6 6 9-13.5"/></svg>`
+                : isSkip ? '—' : (habit.icon || '📌')}
+            </button>
+
+            <!-- Details -->
+            <div class="flex-1 min-w-0">
+              <div class="flex items-center gap-2 flex-wrap">
+                <h3 class="text-sm sm:text-[15px] font-bold truncate ${isDone ? 'line-through text-muted' : ''}">${escapeHtml(habit.name)}</h3>
+                ${liveBadge === 'NOW' ? `<span class="animate-soft-pulse px-1.5 py-0.5 rounded text-[10px] font-extrabold bg-emerald-500 text-slate-950">NOW</span>` : ''}
+                ${liveBadge === 'UP NEXT' ? `<span class="px-1.5 py-0.5 rounded text-[10px] font-extrabold bg-amber-500/20 text-amber-400 border border-amber-500/30">UP NEXT</span>` : ''}
+                ${isSkip ? `<span class="px-1.5 py-0.5 rounded text-[10px] font-bold theme-elevated text-muted">Skipped</span>` : ''}
+              </div>
+              <div class="flex items-center gap-2 flex-wrap mt-0.5 text-[11px] text-muted">
+                ${timeText ? `<span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md font-semibold theme-elevated" style="color:${color};">🕒 ${timeText}</span>` : ''}
+                ${habit.note ? `<span class="truncate max-w-[170px] sm:max-w-[240px]">${escapeHtml(habit.note)}</span>` : ''}
+                <span class="font-bold ${streak > 0 ? 'text-amber-400' : 'text-muted'}">🔥 ${streak}d</span>
+              </div>
+            </div>
+
+            <!-- Focus Timer Button -->
+            <button type="button" data-action="timer" data-id="${habit.id}" title="Start Focus Timer"
+              class="p-2 rounded-xl theme-elevated border text-secondary hover:text-emerald-500 hover:border-emerald-500/40 transition shrink-0">
+              <svg class="w-4 h-4" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+            </button>
+
+            <!-- 3-Dot Menu -->
+            <button type="button" data-action="menu" data-id="${habit.id}" aria-label="Options"
+              class="p-2 rounded-xl text-muted hover:text-emerald-500 theme-elevated/0 hover:bg-slate-500/10 transition shrink-0">
+              <svg class="w-4 h-4" fill="currentColor" viewBox="0 0 24 24">
+                <circle cx="12" cy="5" r="1.9"/><circle cx="12" cy="12" r="1.9"/><circle cx="12" cy="19" r="1.9"/>
+              </svg>
+            </button>
+          </div>
+        `;
+      }
+
+      function bindHabitCardEvents(container) {
+        container.querySelectorAll('[data-action="toggle"]').forEach(btn => {
+          btn.addEventListener('click', () => toggleHabitDone(btn.dataset.id, btn));
+        });
+        container.querySelectorAll('[data-action="timer"]').forEach(btn => {
+          btn.addEventListener('click', () => openFocusTimer(btn.dataset.id));
+        });
+        container.querySelectorAll('[data-action="menu"]').forEach(btn => {
+          btn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            openActionMenu(btn.dataset.id, btn);
+          });
+        });
+      }
+
+      function toggleHabitDone(habitId, btnEl) {
+        const cur = getLogStatus(selectedDate, habitId);
+        const next = cur === 'done' ? null : 'done';
+        setLogStatus(selectedDate, habitId, next);
+
+        if (next === 'done') {
+          if (btnEl) btnEl.classList.add('animate-check-pop');
+          const sched = state.habits.filter(h => !h.archived && isScheduledOn(h, selectedDate) && getLogStatus(selectedDate, h.id) !== 'skip');
+          if (sched.length > 0 && sched.every(h => getLogStatus(selectedDate, h.id) === 'done')) {
+            if (!state.bonusDates[selectedDate]) {
+              state.bonusDates[selectedDate] = true;
+              fireConfetti();
+              showToast(`All done! +${XP_DAILY_BONUS} Bonus XP 🎉`);
+            }
+          } else {
+            showToast(`+${XP_PER_HABIT} XP`);
+          }
+        }
+        saveState();
+        setTimeout(() => render(), next === 'done' ? 120 : 0);
+      }
+
+      /* =====================================================================
+         STATS & HEATMAP VIEW
+      ===================================================================== */
+      function renderStatsView(container) {
+        const stats = get30DayStats();
+        const bestStreak = getBestStreakOverall();
+        const { total: totalXP, level } = getLevelInfo();
+        const today = getTodayKey();
+        const dates = [];
+        for (let i = historyRange - 1; i >= 0; i--) dates.push(addDays(today, -i));
+        const activeHabits = state.habits.filter(h => !h.archived);
+
+        const kpi = `
+          <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+            <div class="p-3.5 rounded-2xl theme-surface border">
+              <p class="text-[11px] font-medium text-muted">Best Streak</p>
+              <p class="text-xl font-extrabold mt-0.5 text-amber-400">🔥 ${bestStreak}d</p>
+            </div>
+            <div class="p-3.5 rounded-2xl theme-surface border">
+              <p class="text-[11px] font-medium text-muted">30-Day Rate</p>
+              <p class="text-xl font-extrabold mt-0.5 text-emerald-500">${stats.rate}%</p>
+            </div>
+            <div class="p-3.5 rounded-2xl theme-surface border">
+              <p class="text-[11px] font-medium text-muted">Total XP</p>
+              <p class="text-xl font-extrabold mt-0.5 text-indigo-400">⚡ ${totalXP}</p>
+            </div>
+            <div class="p-3.5 rounded-2xl theme-surface border">
+              <p class="text-[11px] font-medium text-muted">Current Level</p>
+              <p class="text-xl font-extrabold mt-0.5">Lv. ${level}</p>
+            </div>
+          </div>
+        `;
+
+        const rangeBar = `
+          <div class="flex items-center justify-between">
+            <h2 class="text-sm font-bold">Completion Heatmap</h2>
+            <div class="flex items-center gap-1 p-1 rounded-xl theme-elevated border text-xs font-semibold">
+              <button data-range="7" class="range-btn px-3 py-1 rounded-lg transition ${historyRange === 7 ? 'theme-surface shadow-sm' : 'text-muted'}">7 Days</button>
+              <button data-range="30" class="range-btn px-3 py-1 rounded-lg transition ${historyRange === 30 ? 'theme-surface shadow-sm' : 'text-muted'}">30 Days</button>
+            </div>
+          </div>
+        `;
+
+        const matrix = activeHabits.length === 0
+          ? `<div class="text-center py-10 rounded-2xl theme-surface border text-xs text-muted">No active habits yet.</div>`
+          : `
+            <div class="p-4 rounded-2xl theme-surface border overflow-x-auto">
+              <table class="w-full border-collapse">
+                <thead>
+                  <tr>
+                    <th class="text-left text-[11px] font-semibold text-muted pb-2.5 pr-3 min-w-[130px]">Habit</th>
+                    ${dates.map(dk => {
+                      const d = parseDateKey(dk);
+                      const lbl = historyRange === 7 ? DAYS[d.getDay()].slice(0, 2) : String(d.getDate());
+                      return `<th class="text-center text-[10px] font-semibold pb-2.5 px-0.5 ${dk === today ? 'text-emerald-500' : 'text-muted'}">${lbl}</th>`;
+                    }).join('')}
+                  </tr>
+                </thead>
+                <tbody>
+                  ${activeHabits.map(h => {
+                    const color = h.color || COLORS[0];
+                    return `
+                      <tr class="border-t" style="border-color: var(--border-subtle);">
+                        <td class="py-2 pr-3 text-xs font-semibold truncate max-w-[150px]">
+                          <span class="mr-1.5">${h.icon || '📌'}</span>${escapeHtml(h.name)}
+                        </td>
+                        ${dates.map(dk => {
+                          const st = getLogStatus(dk, h.id);
+                          const sz = historyRange === 7 ? 'w-7 h-7 mx-auto rounded-lg' : 'w-4 h-4 mx-auto rounded-[4px]';
+                          const bg = st === 'done' ? color : st === 'skip' ? 'rgba(148,163,184,0.4)' : 'rgba(148,163,184,0.16)';
+                          return `<td class="py-1.5 px-0.5"><button type="button" data-hm-h="${h.id}" data-hm-d="${dk}" class="hm-cell block ${sz} transition hover:scale-110" style="background:${bg};"></button></td>`;
+                        }).join('')}
+                      </tr>
+                    `;
+                  }).join('')}
+                </tbody>
+              </table>
+              <p class="text-[11px] text-muted mt-3">Tap any square to toggle completion for that date.</p>
+            </div>
+          `;
+
+        container.innerHTML = `${kpi}${rangeBar}${matrix}`;
+        container.querySelectorAll('.range-btn').forEach(b => b.addEventListener('click', () => { historyRange = Number(b.dataset.range); render(); }));
+        container.querySelectorAll('.hm-cell').forEach(c => c.addEventListener('click', () => {
+          const st = getLogStatus(c.dataset.hmD, c.dataset.hmH);
+          setLogStatus(c.dataset.hmD, c.dataset.hmH, st === 'done' ? null : 'done');
+          saveState();
+          render();
+        }));
+      }
+
+      /* =====================================================================
+         MANAGE ALL VIEW
+      ===================================================================== */
+      function renderManageView(container) {
+        const showArch = state.settings.showArchived;
+        const list = state.habits.filter(h => {
+          if (!showArch && h.archived) return false;
+          if (manageSearch.trim()) return h.name.toLowerCase().includes(manageSearch.trim().toLowerCase());
+          return true;
+        });
+
+        const searchHtml = `
+          <div class="flex items-center gap-2">
+            <input id="manage-search" type="search" value="${escapeHtml(manageSearch)}" placeholder="Search habits..."
+              class="flex-1 px-3.5 py-2.5 rounded-xl theme-surface border text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/40" />
+            <button id="manage-arch-btn" class="px-3 py-2.5 rounded-xl text-xs font-bold border transition ${
+              showArch ? 'bg-amber-500/20 text-amber-400 border-amber-500/30' : 'theme-surface text-secondary'
+            }">${showArch ? 'All Shown' : 'Archived'}</button>
+          </div>
+        `;
+
+        const cards = list.length === 0
+          ? `<div class="text-center py-12 rounded-2xl theme-surface border text-xs text-muted">No habits found.</div>`
+          : `<div class="flex flex-col gap-2.5 habit-list-gap">${list.map(h => {
+              const color = h.color || COLORS[0];
+              const timeStr = formatTimeRange(h.startTime, h.endTime);
+              const freq = h.days.length === 7 ? 'Every day' : h.days.map(i => DAYS[i]).join(', ');
+              return `
+                <div class="habit-card flex items-center gap-3 p-3.5 rounded-2xl theme-surface border ${h.archived ? 'opacity-60' : ''}">
+                  <div class="w-10 h-10 rounded-xl flex items-center justify-center text-lg shrink-0" style="background:${color}22;">${h.icon || '📌'}</div>
+                  <div class="flex-1 min-w-0">
+                    <div class="flex items-center gap-2">
+                      <h3 class="text-sm font-bold truncate">${escapeHtml(h.name)}</h3>
+                      ${h.archived ? `<span class="px-1.5 py-0.5 rounded text-[10px] font-bold theme-elevated text-muted">Archived</span>` : ''}
+                    </div>
+                    <p class="text-[11px] text-muted truncate mt-0.5">${timeStr ? `🕒 ${timeStr} • ` : ''}${freq}</p>
+                  </div>
+                  <button type="button" data-action="menu" data-id="${h.id}" class="p-2 rounded-xl text-muted hover:text-emerald-500 transition">
+                    <svg class="w-4 h-4" fill="currentColor" viewBox="0 0 24 24"><circle cx="12" cy="5" r="1.9"/><circle cx="12" cy="12" r="1.9"/><circle cx="12" cy="19" r="1.9"/></svg>
+                  </button>
+                </div>
+              `;
+            }).join('')}</div>`;
+
+        container.innerHTML = `${searchHtml}${cards}`;
+        const s = container.querySelector('#manage-search');
+        s?.addEventListener('input', (e) => {
+          manageSearch = e.target.value;
+          const pos = e.target.selectionStart;
+          render();
+          const n = document.getElementById('manage-search');
+          if (n) { n.focus(); n.setSelectionRange(pos, pos); }
+        });
+        container.querySelector('#manage-arch-btn')?.addEventListener('click', () => {
+          state.settings.showArchived = !state.settings.showArchived;
+          saveState(); applySettings(); render();
+        });
+        container.querySelectorAll('[data-action="menu"]').forEach(btn => {
+          btn.addEventListener('click', (e) => { e.stopPropagation(); openActionMenu(btn.dataset.id, btn); });
+        });
+      }
+
+      /* =====================================================================
+         FOCUS TIMER
+      ===================================================================== */
+      function formatTimerMMSS(sec) {
+        const m = Math.floor(sec / 60);
+        const s = sec % 60;
+        return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+      }
+
+      function updateTimerUI() {
+        document.getElementById('timer-display').textContent = formatTimerMMSS(timerRemainingSec);
+        const ratio = timerTotalSec > 0 ? timerRemainingSec / timerTotalSec : 0;
+        document.getElementById('timer-ring').style.strokeDashoffset = String(439.82 * (1 - ratio));
+        document.getElementById('timer-start-btn').textContent = timerRunning ? 'Pause' : 'Start';
+      }
+
+      function stopTimer() {
+        clearInterval(timerInterval);
+        timerInterval = null;
+        timerRunning = false;
+      }
+
+      function openFocusTimer(habitId) {
+        const h = state.habits.find(x => x.id === habitId);
+        if (!h) return;
+        stopTimer();
+        timerHabitId = habitId;
+
+        const st = timeToMinutes(h.startTime);
+        const et = timeToMinutes(h.endTime);
+        const durationMin = (st !== null && et !== null && et > st) ? (et - st) : 25;
+        timerTotalSec = durationMin * 60;
+        timerRemainingSec = timerTotalSec;
+
+        document.getElementById('timer-habit-emoji').textContent = h.icon || '⏱';
+        document.getElementById('timer-habit-name').textContent = h.name;
+        document.getElementById('timer-habit-sub').textContent = `${durationMin} min session`;
+        updateTimerUI();
+
+        const modal = document.getElementById('timer-modal');
+        modal.classList.remove('hidden');
+        modal.classList.add('flex');
+      }
+
+      /* =====================================================================
+         3-DOT ACTION MENU
+      ===================================================================== */
+      function openActionMenu(habitId, anchor) {
+        const h = state.habits.find(x => x.id === habitId);
+        if (!h) return;
+        const menu = document.getElementById('action-menu');
+        const isSkip = getLogStatus(selectedDate, h.id) === 'skip';
+        openMenuHabitId = habitId;
+
+        menu.innerHTML = `
+          <button data-act="edit" class="w-full text-left px-3.5 py-2 hover:bg-slate-500/15 flex items-center gap-2.5">✏️ Edit</button>
+          <button data-act="timer" class="w-full text-left px-3.5 py-2 hover:bg-slate-500/15 flex items-center gap-2.5">⏱ Focus Timer</button>
+          <button data-act="skip" class="w-full text-left px-3.5 py-2 hover:bg-slate-500/15 flex items-center gap-2.5">⏭ ${isSkip ? 'Unskip' : 'Skip'} Today</button>
+          <button data-act="duplicate" class="w-full text-left px-3.5 py-2 hover:bg-slate-500/15 flex items-center gap-2.5">📋 Duplicate</button>
+          <button data-act="archive" class="w-full text-left px-3.5 py-2 hover:bg-slate-500/15 flex items-center gap-2.5">📦 ${h.archived ? 'Unarchive' : 'Archive'}</button>
+          <button data-act="reset" class="w-full text-left px-3.5 py-2 hover:bg-slate-500/15 flex items-center gap-2.5">🔄 Reset Streak/Logs</button>
+          <div class="my-1 border-t" style="border-color: var(--border-subtle);"></div>
+          <button data-act="delete" class="w-full text-left px-3.5 py-2 text-rose-500 hover:bg-rose-500/15 flex items-center gap-2.5">🗑 Delete</button>
+        `;
+
+        menu.classList.remove('hidden');
+        const r = anchor.getBoundingClientRect();
+        const left = Math.min(window.innerWidth - 216, Math.max(12, r.right - 208));
+        const top = (r.bottom + 260 > window.innerHeight) ? Math.max(12, r.top - 260) : r.bottom + 6;
+        menu.style.left = `${left}px`;
+        menu.style.top = `${top}px`;
+
+        menu.querySelectorAll('[data-act]').forEach(btn => {
+          btn.addEventListener('click', () => {
+            const act = btn.dataset.act;
+            closeActionMenu();
+            if (act === 'edit') openHabitModal(h);
+            else if (act === 'timer') openFocusTimer(h.id);
+            else if (act === 'skip') {
+              setLogStatus(selectedDate, h.id, isSkip ? null : 'skip');
+              saveState(); render();
+              showToast(isSkip ? 'Unskipped' : 'Skipped today', 'info');
+            } else if (act === 'duplicate') {
+              state.habits.push({ ...h, id: `h_${Date.now()}`, name: `${h.name} (copy)`, createdAt: getTodayKey() });
+              saveState(); render();
+              showToast('Habit duplicated');
+            } else if (act === 'archive') {
+              h.archived = !h.archived;
+              saveState(); render();
+              showToast(h.archived ? 'Archived' : 'Restored', 'info');
+            } else if (act === 'reset') {
+              openConfirm('Reset Logs?', `Clear all check-in history for "${h.name}"?`, 'Reset', () => {
+                for (const dk of Object.keys(state.logs)) {
+                  delete state.logs[dk][h.id];
+                  if (Object.keys(state.logs[dk]).length === 0) delete state.logs[dk];
+                }
+                saveState(); render();
+                showToast('Logs reset', 'info');
+              });
+            } else if (act === 'delete') {
+              openConfirm('Delete Habit?', `Permanently delete "${h.name}"?`, 'Delete', () => {
+                state.habits = state.habits.filter(x => x.id !== h.id);
+                for (const dk of Object.keys(state.logs)) {
+                  delete state.logs[dk][h.id];
+                  if (Object.keys(state.logs[dk]).length === 0) delete state.logs[dk];
+                }
+                saveState(); render();
+                showToast('Habit deleted', 'info');
+              });
+            }
+          });
+        });
+      }
+
+      function closeActionMenu() {
+        document.getElementById('action-menu').classList.add('hidden');
+        openMenuHabitId = null;
+      }
+
+      /* =====================================================================
+         ADD / EDIT HABIT MODAL
+      ===================================================================== */
+      function renderModalPickers() {
+        document.getElementById('category-picker').innerHTML = CATEGORIES.map(c => `
+          <button type="button" data-cat="${c.id}" data-emoji="${c.emoji}" class="cat-btn flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-semibold border transition ${
+            draftCategory === c.id ? 'bg-emerald-500/20 border-emerald-500 text-emerald-500' : 'theme-elevated'
+          }"><span>${c.emoji}</span><span>${c.label}</span></button>
+        `).join('');
+        document.querySelectorAll('.cat-btn').forEach(b => b.addEventListener('click', () => {
+          draftCategory = b.dataset.cat; draftIcon = b.dataset.emoji; renderModalPickers();
+        }));
+
+        document.getElementById('color-picker').innerHTML = COLORS.map(c => `
+          <button type="button" data-col="${c}" class="col-btn w-8 h-8 rounded-full transition ${
+            draftColor === c ? 'ring-2 ring-offset-2 ring-emerald-500 scale-110' : 'hover:scale-105'
+          }" style="background:${c};"></button>
+        `).join('');
+        document.querySelectorAll('.col-btn').forEach(b => b.addEventListener('click', () => {
+          draftColor = b.dataset.col; renderModalPickers();
+        }));
+
+        document.getElementById('day-pills').innerHTML = [1, 2, 3, 4, 5, 6, 0].map(i => `
+          <button type="button" data-day="${i}" class="day-pill py-2 rounded-xl text-xs font-bold border transition ${
+            draftDays.includes(i) ? 'bg-emerald-500 text-slate-950 border-emerald-500' : 'theme-elevated text-muted'
+          }">${DAY_SHORT[i]}</button>
+        `).join('');
+        document.querySelectorAll('.day-pill').forEach(b => b.addEventListener('click', () => {
+          const i = Number(b.dataset.day);
+          if (draftDays.includes(i)) draftDays = draftDays.filter(d => d !== i);
+          else draftDays.push(i);
+          document.getElementById('day-error').classList.add('hidden');
+          renderModalPickers();
+        }));
+      }
+
+      function openHabitModal(habit = null) {
+        document.getElementById('habit-modal-title').textContent = habit ? 'Edit Habit' : 'New Habit';
+        document.getElementById('habit-id-input').value = habit ? habit.id : '';
+        document.getElementById('habit-name-input').value = habit ? habit.name : '';
+        document.getElementById('habit-note-input').value = habit ? (habit.note || '') : '';
+        document.getElementById('habit-start-input').value = habit ? (habit.startTime || '') : '';
+        document.getElementById('habit-end-input').value = habit ? (habit.endTime || '') : '';
+        draftCategory = habit ? habit.category : 'Study';
+        draftIcon = habit ? (habit.icon || '📚') : '📚';
+        draftColor = habit ? (habit.color || COLORS[0]) : COLORS[Math.floor(Math.random() * COLORS.length)];
+        draftDays = habit ? [...habit.days] : [0, 1, 2, 3, 4, 5, 6];
+        document.getElementById('day-error').classList.add('hidden');
+        renderModalPickers();
+        const m = document.getElementById('habit-modal');
+        m.classList.remove('hidden'); m.classList.add('flex');
+      }
+
+      function closeHabitModal() {
+        const m = document.getElementById('habit-modal');
+        m.classList.add('hidden'); m.classList.remove('flex');
+      }
+
+      function openConfirm(title, message, okLabel, cb) {
+        document.getElementById('confirm-title').textContent = title;
+        document.getElementById('confirm-message').textContent = message;
+        document.getElementById('confirm-ok-btn').textContent = okLabel || 'Confirm';
+        confirmCallback = cb;
+        const m = document.getElementById('confirm-modal');
+        m.classList.remove('hidden'); m.classList.add('flex');
+      }
+
+      function closeConfirm() {
+        const m = document.getElementById('confirm-modal');
+        m.classList.add('hidden'); m.classList.remove('flex');
+        confirmCallback = null;
+      }
+
+      function escapeHtml(str) {
+        return String(str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+      }
+
+      /* =====================================================================
+         MAIN RENDER & EVENTS
+      ===================================================================== */
+      function render() {
+        renderHeader();
+        const c = document.getElementById('app-content');
+        if (activeTab === 'today') renderTodayView(c);
+        else if (activeTab === 'stats') renderStatsView(c);
+        else renderManageView(c);
+      }
+
+      function bindGlobalEvents() {
+        document.querySelectorAll('[data-tab]').forEach(btn => {
+          btn.addEventListener('click', () => {
+            activeTab = btn.dataset.tab;
+            render();
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+          });
+        });
+
+        document.getElementById('btn-new-habit').addEventListener('click', () => openHabitModal());
+        document.getElementById('btn-open-settings').addEventListener('click', () => {
+          applySettings();
+          const m = document.getElementById('settings-modal');
+          m.classList.remove('hidden'); m.classList.add('flex');
+        });
+        document.getElementById('habit-modal-close').addEventListener('click', closeHabitModal);
+        document.getElementById('habit-modal-cancel').addEventListener('click', closeHabitModal);
+        document.getElementById('settings-modal-close').addEventListener('click', () => {
+          const m = document.getElementById('settings-modal');
+          m.classList.add('hidden'); m.classList.remove('flex');
+        });
+        document.getElementById('clear-times-btn').addEventListener('click', () => {
+          document.getElementById('habit-start-input').value = '';
+          document.getElementById('habit-end-input').value = '';
+        });
+
+        ['habit-modal', 'settings-modal', 'confirm-modal', 'timer-modal'].forEach(id => {
+          const el = document.getElementById(id);
+          el.addEventListener('click', (e) => {
+            if (e.target === el) {
+              if (id === 'timer-modal') stopTimer();
+              el.classList.add('hidden'); el.classList.remove('flex');
+            }
+          });
+        });
+
+        document.addEventListener('click', (e) => {
+          if (openMenuHabitId && !e.target.closest('#action-menu') && !e.target.closest('[data-action="menu"]')) {
+            closeActionMenu();
+          }
+        });
+
+        // Timer controls
+        document.getElementById('timer-close-btn').addEventListener('click', () => {
+          stopTimer();
+          const m = document.getElementById('timer-modal');
+          m.classList.add('hidden'); m.classList.remove('flex');
+        });
+        document.getElementById('timer-start-btn').addEventListener('click', () => {
+          if (timerRunning) {
+            stopTimer();
+          } else {
+            timerRunning = true;
+            timerInterval = setInterval(() => {
+              if (timerRemainingSec > 0) {
+                timerRemainingSec--;
+                updateTimerUI();
+              } else {
+                stopTimer();
+                fireConfetti();
+                showToast('Focus session complete! 🎉');
+              }
+            }, 1000);
+          }
+          updateTimerUI();
+        });
+        document.getElementById('timer-reset-btn').addEventListener('click', () => {
+          stopTimer();
+          timerRemainingSec = timerTotalSec;
+          updateTimerUI();
+        });
+        document.getElementById('timer-complete-btn').addEventListener('click', () => {
+          stopTimer();
+          if (timerHabitId && getLogStatus(selectedDate, timerHabitId) !== 'done') {
+            toggleHabitDone(timerHabitId, null);
+          }
+          const m = document.getElementById('timer-modal');
+          m.classList.add('hidden'); m.classList.remove('flex');
+        });
+
+        // Frequency presets
+        document.querySelectorAll('.freq-preset').forEach(btn => {
+          btn.addEventListener('click', () => {
+            const p = btn.dataset.preset;
+            draftDays = p === 'everyday' ? [0, 1, 2, 3, 4, 5, 6] : p === 'weekdays' ? [1, 2, 3, 4, 5] : [0, 6];
+            document.getElementById('day-error').classList.add('hidden');
+            renderModalPickers();
+          });
+        });
+
+        // Save habit form
+        document.getElementById('habit-form').addEventListener('submit', (e) => {
+          e.preventDefault();
+          const name = document.getElementById('habit-name-input').value.trim();
+          const note = document.getElementById('habit-note-input').value.trim();
+          const startTime = document.getElementById('habit-start-input').value;
+          const endTime = document.getElementById('habit-end-input').value;
+          const id = document.getElementById('habit-id-input').value;
+          if (!name) return;
+          if (draftDays.length === 0) { document.getElementById('day-error').classList.remove('hidden'); return; }
+
+          if (id) {
+            const h = state.habits.find(x => x.id === id);
+            if (h) Object.assign(h, { name, note, startTime, endTime, category: draftCategory, icon: draftIcon, color: draftColor, days: [...draftDays] });
+            showToast('Habit updated');
+          } else {
+            state.habits.push({
+              id: `h_${Date.now()}`,
+              name, note, startTime, endTime,
+              category: draftCategory, icon: draftIcon, color: draftColor,
+              days: [...draftDays], createdAt: getTodayKey(), archived: false
+            });
+            showToast('Habit added!');
+          }
+          saveState(); closeHabitModal(); render();
+        });
+
+        // Settings
+        document.getElementById('toggle-theme-btn').addEventListener('click', () => {
+          state.settings.theme = state.settings.theme === 'dark' ? 'light' : 'dark';
+          saveState(); applySettings(); renderHeader();
+        });
+        document.getElementById('toggle-density-btn').addEventListener('click', () => {
+          state.settings.density = state.settings.density === 'compact' ? 'comfortable' : 'compact';
+          saveState(); applySettings();
+        });
+        document.getElementById('toggle-archived-btn').addEventListener('click', () => {
+          state.settings.showArchived = !state.settings.showArchived;
+          saveState(); applySettings(); render();
+        });
+
+        document.getElementById('btn-export-json').addEventListener('click', () => {
+          const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url; a.download = `habitflow-backup-${getTodayKey()}.json`;
+          document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url);
+          showToast('Backup exported');
+        });
+
+        document.getElementById('input-import-json').addEventListener('change', (e) => {
+          const file = e.target.files?.[0];
+          if (!file) return;
+          const reader = new FileReader();
+          reader.onload = () => {
+            try {
+              const p = JSON.parse(String(reader.result));
+              if (!Array.isArray(p.habits)) { showToast('Invalid JSON backup', 'error'); return; }
+              openConfirm('Import Backup?', 'Replace current data with this backup file?', 'Import', () => {
+                state = { ...createDefaultState(false), ...p, settings: { ...state.settings, ...(p.settings || {}) } };
+                saveState(); applySettings(); render();
+                showToast('Backup imported!');
+              });
+            } catch { showToast('Failed to parse file', 'error'); }
+          };
+          reader.readAsText(file);
+          e.target.value = '';
+        });
+
+        document.getElementById('btn-load-samples').addEventListener('click', () => {
+          openConfirm('Load Sample Tasks?', 'This will add your 4 default daily tasks back.', 'Load', () => {
+            const existingNames = new Set(state.habits.map(h => h.name.toLowerCase()));
+            getDefaultHabits().forEach(d => {
+              if (!existingNames.has(d.name.toLowerCase())) state.habits.push({ ...d, id: `h_${Date.now()}_${Math.random().toString(36).slice(2, 5)}` });
+            });
+            saveState(); render();
+            showToast('Sample tasks loaded');
+          });
+        });
+
+        document.getElementById('btn-clear-all').addEventListener('click', () => {
+          openConfirm('Clear All Data?', 'Permanently wipe all habits, XP, and logs from this browser?', 'Clear All', () => {
+            state = createDefaultState(false);
+            saveState(); applySettings(); render();
+            const m = document.getElementById('settings-modal');
+            m.classList.add('hidden'); m.classList.remove('flex');
+            showToast('All data cleared', 'info');
+          });
+        });
+
+        document.getElementById('confirm-cancel-btn').addEventListener('click', closeConfirm);
+        document.getElementById('confirm-ok-btn').addEventListener('click', () => {
+          const fn = confirmCallback; closeConfirm(); if (fn) fn();
+        });
+      }
+
+      applySettings();
+      bindGlobalEvents();
+      render();
+    })();
+  </script>
+</body>
+</html>
